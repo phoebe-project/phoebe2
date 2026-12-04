@@ -77,6 +77,15 @@ To understand how to use PHOEBE, please consult the [tutorials, scripts and manu
 CHANGELOG
 ----------
 
+### 2.5.5
+
+* Fix bug where aligned stars in circular orbits were treated as misaligned for about 30% of inclinations (due to an exact floating-point comparison), so they were re-meshed at every time point and run_compute was several times slower. [#1179]
+* Fixes unit mismatch in the bolometric filter (nm -> A). [#1185]
+* Fixes a scipy 0.18+ compatibility issue with spline interpolation. [#1181]
+* Fixes a fits keyword failure on legacy passband load. [#1183]
+* Fix bug where linear extrapolation for off-grid atmospheric parameters in certain circumstances produced intensity spikes. [#1188]
+* Interstellar extinction was interpolated in linear space instead of log10 space of extinction coefficients, which caused large interpolation errors (up to ~17% under-extincted fluxes); interpolation is now done in log10 space, with maximal deviation of <1 mmag.
+
 ### 2.5.4
 
 * Fix bug setting all sigmas to nan when a bin with <=1 point was encountered. Now it also handles cases of bins with zero scatter. These sigmas are evaluated as median of other bins or default to 1.0 if that is not possible. [#1169]
