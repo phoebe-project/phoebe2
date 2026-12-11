@@ -51,6 +51,10 @@ _url_tables_server = os.getenv('PHOEBE_TABLES_SERVER', 'https://tables.phoebe-pr
 # at some point.
 _pbtable = {}
 
+# Pre-2.5 passband files skipped on initialization, keyed by passband, so that
+# downloading the 2.5 version can replace them:
+_pbtable_obsolete = {}
+
 _initialized = False
 _online_passbands = {}
 _online_passband_failedtries = 0
@@ -72,8 +76,59 @@ if not os.path.exists(_pbdir_local):
 
 _pbdir_env = os.getenv('PHOEBE_PBDIR', None)
 
+
 def _dict_without_keys(d, skip_keys=[]):
     return {k: v for k, v in d.items() if k not in skip_keys}
+
+
+def _ext_to_log10(grid):
+    """
+    Converts extinction factors to the form they are interpolated in.
+
+    Extinction tables hold the passband-integrated transmitted flux fraction,
+    10^(-0.4 A_pb), on the (ebvs, rvs) grid, and this is what passband files
+    store. The fraction depends exponentially on E(B-V) and R_V, so
+    interpolating it linearly over-predicts the transmitted flux between grid
+    nodes: for nodes that are dA apart in A_pb, A_pb is underestimated by up
+    to ~1.0857 (0.921 dA)^2/8 mag halfway between them, which is ~0.01 mag in
+    the optical (and ~8-17% of A_pb at small E(B-V)) for the default E(B-V)
+    step of 0.103. The tables are therefore interpolated in log10 of the
+    fraction, i.e. linearly in A_pb, which is very nearly linear in both
+    E(B-V) and R_V; <Passband.interpolate_extinct> converts the result back.
+
+    Non-positive entries are not physical and are set to NaN.
+
+    Arguments
+    ----------
+    * `grid` (array): extinction factors (transmitted flux fractions)
+
+    Returns
+    --------
+    * (array) log10 of the extinction factors
+    """
+    grid = np.asarray(grid, dtype=float)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        log10_grid = np.log10(grid)
+    log10_grid[~(grid > 0)] = np.nan
+    return log10_grid
+
+
+def _ext_from_log10(log10_grid):
+    """
+    Inverse of <_ext_to_log10>: extinction factors (transmitted flux fractions)
+    from their log10, as stored in passband files and returned by
+    <Passband.interpolate_extinct>.
+
+    Arguments
+    ----------
+    * `log10_grid` (array): log10 of the extinction factors
+
+    Returns
+    --------
+    * (array) extinction factors
+    """
+    return 10**np.asarray(log10_grid, dtype=float)
+
 
 def blending_factor(d, func='sigmoid', scale=15, offset=0.5):
     """
@@ -614,9 +669,9 @@ class Passband:
             if f'{atm.name}:Inorm' in self.content:
                 if export_to_pre25 and atm.name == 'blackbody':
                     teffs = self.ndp['blackbody'].axes[0]
-                    log10ints = self.ndp['blackbody'].table['inorm@energy']['grid']
+                    log10ints = self.ndp['blackbody'].table['inorm@energy']['grid'][:, 0]
                     bb_func_energy = interpolate.splrep(teffs, log10ints, s=0)
-                    log10ints = self.ndp['blackbody'].table['inorm@photon']['grid']
+                    log10ints = self.ndp['blackbody'].table['inorm@photon']['grid'][:, 0]
                     bb_func_photon = interpolate.splrep(teffs, log10ints, s=0)
 
                     bb_func = Table({'teff': bb_func_energy[0], 'logi_e': bb_func_energy[1], 'logi_p': bb_func_photon[1]}, meta={'extname': 'BB_FUNC'})
@@ -648,12 +703,15 @@ class Passband:
                 content.append(f'{atm.name}:ldint')
 
             if f'{atm.name}:ext' in self.content:
+                # extinction tables are interpolated in log10 but stored as transmitted flux fractions:
+                ext_energy_grid = _ext_from_log10(self.ndp[atm.name].table['ext@energy']['grid'])
+                ext_photon_grid = _ext_from_log10(self.ndp[atm.name].table['ext@photon']['grid'])
                 if export_to_pre25 and atm.name == 'blackbody':
-                    data.append(fits.ImageHDU(self.ndp[atm.name].table['ext@energy']['grid'], name=f'{atm.prefix.upper()}EGRID'))
-                    data.append(fits.ImageHDU(self.ndp[atm.name].table['ext@photon']['grid'], name=f'{atm.prefix.upper()}PGRID'))
+                    data.append(fits.ImageHDU(ext_energy_grid, name=f'{atm.prefix.upper()}EGRID'))
+                    data.append(fits.ImageHDU(ext_photon_grid, name=f'{atm.prefix.upper()}PGRID'))
                 else:
-                    data.append(fits.ImageHDU(self.ndp[atm.name].table['ext@energy']['grid'], name=f'{atm.prefix.upper()}XEGRID'))
-                    data.append(fits.ImageHDU(self.ndp[atm.name].table['ext@photon']['grid'], name=f'{atm.prefix.upper()}XPGRID'))
+                    data.append(fits.ImageHDU(ext_energy_grid, name=f'{atm.prefix.upper()}XEGRID'))
+                    data.append(fits.ImageHDU(ext_photon_grid, name=f'{atm.prefix.upper()}XPGRID'))
                 content.append(f'{atm.name}:ext')
 
         # All saved content has been syndicated to the content list:
@@ -761,9 +819,10 @@ class Passband:
                             self.ndp[atm.name].register(name='inorm@energy', associated_axes=None, grid=atm_energy_grid[..., -1, :])
                             self.content.append(f'{atm.name}:Inorm')
 
-                        # specific passband intensities:
-                        self.ndp[atm.name].register(name='imu@photon', associated_axes=(atm.mus,), grid=atm_photon_grid)
-                        self.ndp[atm.name].register(name='imu@energy', associated_axes=(atm.mus,), grid=atm_energy_grid)
+                        # specific passband intensities; the mu grid is stored in the file:
+                        mus = np.array(list(hdul[f'{atm.prefix}_mus'].data['mus'])) if f'{atm.prefix}_mus' in hdul else atm.mus
+                        self.ndp[atm.name].register(name='imu@photon', associated_axes=(mus,), grid=atm_photon_grid)
+                        self.ndp[atm.name].register(name='imu@energy', associated_axes=(mus,), grid=atm_energy_grid)
 
                     if f'{atm.name}:ld' in self.content:
                         self.ndp[atm.name].register(name='ld@photon', associated_axes=None, grid=hdul[f'{atm.prefix}lpgrid'].data)
@@ -778,8 +837,9 @@ class Passband:
                         ebvs = np.array(list(hdul[f'{atm.prefix}_ebvs'].data['ebvs']))
                         rvs = np.array(list(hdul[f'{atm.prefix}_rvs'].data['rvs']))
 
-                        self.ndp[atm.name].register(name='ext@photon', associated_axes=(ebvs, rvs), grid=hdul[f'{atm.prefix}xpgrid'].data)
-                        self.ndp[atm.name].register(name='ext@energy', associated_axes=(ebvs, rvs), grid=hdul[f'{atm.prefix}xegrid'].data)
+                        # files store transmitted flux fractions; they are interpolated in log10:
+                        self.ndp[atm.name].register(name='ext@photon', associated_axes=(ebvs, rvs), grid=_ext_to_log10(hdul[f'{atm.prefix}xpgrid'].data))
+                        self.ndp[atm.name].register(name='ext@energy', associated_axes=(ebvs, rvs), grid=_ext_to_log10(hdul[f'{atm.prefix}xegrid'].data))
 
         return self
 
@@ -899,7 +959,9 @@ class Passband:
         * `include_extinction` (boolean, optional, default=False): should the
             extinction tables be computed as well. The mean effect of reddening
             (a weighted average) on a passband uses the Gordon et al. (2009,
-            2014) prescription of extinction.
+            2014) prescription of extinction. The tables hold transmitted flux
+            fractions and are interpolated in their log10 (see
+            <Passband.interpolate_extinct>).
         * `rvs` (array, optional, default=None): a custom array of extinction
           factor Rv values. Rv is defined at Av / E(B-V) where Av is the visual
           extinction in magnitudes. If None, the default linspace(2, 6, 16) is
@@ -963,8 +1025,9 @@ class Passband:
             # initialize arrays for extincted intensities:
             associated_axes = (ebvs, rvs)
             grid_shape = tuple([len(axis) for axis in atm.ndp_basic_axes + associated_axes] + [1])
-            ext_photon_grid = np.empty(shape=grid_shape)
-            ext_energy_grid = np.empty_like(ext_photon_grid)
+            # grid holes (missing models) must stay NaN, as in the intensity grids:
+            ext_photon_grid = np.full(shape=grid_shape, fill_value=np.nan)
+            ext_energy_grid = np.full_like(ext_photon_grid, fill_value=np.nan)
 
             axbx = libphoebe.gordon_extinction(wls)
             ax, bx = axbx[:,0], axbx[:,1]
@@ -1000,8 +1063,9 @@ class Passband:
 
                 ext_energy_grid = egrid.reshape(len(atm.teffs), len(ebvs), len(rvs), 1)
                 ext_photon_grid = pgrid.reshape(len(atm.teffs), len(ebvs), len(rvs), 1)
-                self.ndp[atm.name].register('ext@energy', (ebvs, rvs), ext_energy_grid)
-                self.ndp[atm.name].register('ext@photon', (ebvs, rvs), ext_photon_grid)
+                # extinction factors are interpolated in log10 (see _ext_to_log10):
+                self.ndp[atm.name].register('ext@energy', (ebvs, rvs), _ext_to_log10(ext_energy_grid))
+                self.ndp[atm.name].register('ext@photon', (ebvs, rvs), _ext_to_log10(ext_photon_grid))
                 if f'{atm.name}:ext' not in self.content:
                     self.content.append(f'{atm.name}:ext')
 
@@ -1056,8 +1120,9 @@ class Passband:
             self.content.append(f'{atm.name}:Imu')
 
         if include_extinction:
-            self.ndp[atm.name].register('ext@photon', (ebvs, rvs), ext_photon_grid)
-            self.ndp[atm.name].register('ext@energy', (ebvs, rvs), ext_energy_grid)
+            # extinction factors are interpolated in log10 (see _ext_to_log10):
+            self.ndp[atm.name].register('ext@photon', (ebvs, rvs), _ext_to_log10(ext_photon_grid))
+            self.ndp[atm.name].register('ext@energy', (ebvs, rvs), _ext_to_log10(ext_energy_grid))
             if f'{atm.name}:ext' not in self.content:
                 self.content.append(f'{atm.name}:ext')
 
@@ -1196,7 +1261,10 @@ class Passband:
 
         Returns
         ---------
-        * (<InterpResult>) extinction correction factors.
+        * (<InterpResult>) extinction correction factors (transmitted flux
+          fractions, 10^(-0.4 A_pb)). The tables are interpolated in log10 of
+          the factors, i.e. linearly in the passband extinction A_pb (see
+          <_ext_to_log10>).
 
         Raises
         --------
@@ -1212,6 +1280,7 @@ class Passband:
             query_pts=query.subset(atm.basic_axis_names + ['ebvs', 'rvs']).pts,
             extrapolation_method=extrapolation_method
         )
+        ndp_output['interps'] = _ext_from_log10(ndp_output['interps'])
 
         return InterpResult.from_ndpolator(ndp_output)
 
@@ -1378,11 +1447,13 @@ class Passband:
 
         if atm.name == 'blackbody':
             # blackbody Inorm is never extrapolated: out-of-grid teffs yield
-            # nan regardless of atm_extrapolation_method. Widen atm.teffs if
-            # a wider range is needed.
+            # nan regardless of atm_extrapolation_method. The teff range is
+            # that of the passband file; widen atm.teffs when computing the
+            # passband if a wider range is needed.
             teffs_query = query.subset(atm.basic_axis_names).pts[:, 0]
             tck = self._bb_splines[intens_weighting]
-            lo, hi = atm.teffs[0], atm.teffs[-1]
+            bb_teffs = self.ndp[atm.name].axes[0]
+            lo, hi = bb_teffs[0], bb_teffs[-1]
 
             if teffs_query.size == 0:
                 log_inorms = np.empty((0, 1))
@@ -1854,6 +1925,21 @@ def _init_passband(fullpath, check_for_update=True):
     """
     global _pbtable
     logger.info("initializing passband (headers only) at {}".format(fullpath))
+
+    # pre-2.5 passband files cannot be loaded by 2.5+, so skip them loudly:
+    header = fits.getheader(fullpath)
+    pb_version = str(header.get('phoebevn', '0'))
+    if parse(pb_version) < parse('2.5'):
+        passband = f"{header['pbset']}:{header['pbname']}"
+        msg = f"PHOEBE: skipping {fullpath}: it is an obsolete passband file (created by PHOEBE {pb_version})."
+        if passband in list_online_passbands(repeat_errors=False):
+            _pbtable_obsolete[passband] = fullpath
+            msg += f" Run phoebe.update_passband('{passband}') to replace it with the 2.5 version from the server."
+        else:
+            msg += f" The {passband} passband is not available from the server, so it cannot be updated."
+        print(msg)
+        return
+
     try:
         pb = Passband.load(fullpath, load_content=False)
     except:
@@ -1899,6 +1985,8 @@ def _init_passbands(refresh=False, query_online=True, passband_directories=None)
         passband_directories = [passband_directories]
 
     if not _initialized or refresh:
+        _pbtable_obsolete.clear()
+
         # load information from online passbands first so that any that are
         # available locally will override
         if query_online:
@@ -2121,6 +2209,12 @@ def download_passband(passband, content=None, local=True, gzipped=None):
     except IOError as e:
         raise IOError("unable to download {} passband - check connection.  Original error: {}".format(passband, e))
     else:
+        # remove the obsolete file that this download supersedes, if any:
+        fname_pre25 = _pbtable_obsolete.pop(passband, None)
+        if fname_pre25 is not None and fname_pre25 != passband_fname_local and os.path.dirname(fname_pre25) == os.path.dirname(pbdir):
+            logger.warning("deleting obsolete passband file: {}".format(fname_pre25))
+            os.remove(fname_pre25)
+
         _init_passband(passband_fname_local)
 
 def list_passband_online_history(passband, since_installed=True):
@@ -2340,7 +2434,9 @@ def update_passband(passband, local=True, content=None, gzipped=None):
     """
     installed_content = list_installed_passbands(full_dict=True).get(passband, {}).get('content', [])
     if content is None:
-        content = installed_content
+        # a skipped obsolete passband has no installed content, so fall back to
+        # the download defaults:
+        content = installed_content or None
     elif isinstance(content, str):
         if content != 'all':
             content = list(set(installed_content + [content]))
