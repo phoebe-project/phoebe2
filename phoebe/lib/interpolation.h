@@ -151,6 +151,7 @@ struct Tlinear_interpolation {
     // Run the axes first to make sure interpolation is possible.
     for (j = Na-1; j >= 0; --j) {
       axidx[j] = utils::flt(x[j], A[j], L[j]);
+      if (axidx[j] == L[j]) --axidx[j];
 
       // AN OUT-OF-BOUNDS SITUATION -- both sides handled.
       if (axidx[j] < 1) {
