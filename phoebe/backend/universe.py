@@ -2169,20 +2169,26 @@ class Star_roche(Star):
             # NOTE: if we ever want to break volume conservation in time,
             # get_target_volume will need to take time or true anomaly
             target_volume = np.float64(self.get_target_volume(scaled=False))
-            instantaneous_vcrit = libphoebe.roche_misaligned_critical_volume(q, F, d, s)
-
-            logger.debug("libphoebe.roche_misaligned_critical_volume(q={}, F={}, d={}, s={}) => {}".format(q, F, d, s, instantaneous_vcrit))
-            if target_volume > instantaneous_vcrit:
-                if abs(target_volume - instantaneous_vcrit) / target_volume < 1e-10:
-                    logger.warning("target_volume of {} slightly over critical value, likely due to numerics: setting to critical value of {}".format(target_volume, instantaneous_vcrit))
-                    target_volume = instantaneous_vcrit
-                else:
-                    raise ValueError("volume is exceeding critical value")
 
             logger.debug("libphoebe.roche_misaligned_Omega_at_vol(vol={}, q={}, F={}, d={}, s={})".format(target_volume, q, F, d, s))
 
-            Phi = libphoebe.roche_misaligned_Omega_at_vol(target_volume,
-                                                          q, F, d, s.astype(np.float64))
+            # Omega_at_vol computes the critical volume and fails if above critical;
+            # if it fails, we need to recompute the critical volume explicitly to
+            # see what the problem is -- volume above critical or numerical noise.
+            try:
+                Phi = libphoebe.roche_misaligned_Omega_at_vol(target_volume, q, F, d, s.astype(np.float64))
+            except TypeError:
+                instantaneous_vcrit = libphoebe.roche_misaligned_critical_volume(q, F, d, s)
+                logger.debug("libphoebe.roche_misaligned_critical_volume(q={}, F={}, d={}, s={}) => {}".format(q, F, d, s, instantaneous_vcrit))
+                if target_volume <= instantaneous_vcrit:
+                    # failed for another reason
+                    raise
+                if abs(target_volume - instantaneous_vcrit) / target_volume >= 1e-10:
+                    raise ValueError("volume is exceeding critical value") from None
+
+                logger.warning("target_volume of {} slightly over critical value, likely due to numerics: setting to critical value of {}".format(target_volume, instantaneous_vcrit))
+                target_volume = instantaneous_vcrit
+                Phi = libphoebe.roche_misaligned_Omega_at_vol(target_volume, q, F, d, s.astype(np.float64))
 
             logger.debug("libphoebe.roche_misaligned_Omega_at_vol(vol={}, q={}, F={}, d={}, s={}) => {}".format(target_volume, q, F, d, s, Phi))
 
