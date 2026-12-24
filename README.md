@@ -85,6 +85,7 @@ CHANGELOG
 * Fixes a fits keyword failure on legacy passband load. [#1183]
 * Fix bug where linear extrapolation for off-grid atmospheric parameters in certain circumstances produced intensity spikes. [#1188]
 * Interstellar extinction was interpolated in linear space instead of log10 space of extinction coefficients, which caused large interpolation errors (up to ~17% under-extincted fluxes); interpolation is now done in log10 space, with maximal deviation of <1 mmag.
+* Fixes a wrong constant in the Gordon et al. (2009) extinction law that overestimated extinction around 2175 A by up to a factor of ~5; this only affects passbands that extend below 3030 A.
 
 ### 2.5.4
 
