@@ -1032,8 +1032,14 @@ class Passband:
             axbx = libphoebe.gordon_extinction(wls)
             ax, bx = axbx[:,0], axbx[:,1]
 
-            # The following code broadcasts arrays so that integration can be vectorized:
             Alam = 10**(-0.4 * ebvs[None, :, None] * (rvs[None, None, :] * ax[:, None, None] + bx[:, None, None]))
+
+            # Trapezoidal integrals over wls are weighted sums, y @ wts. With the weights folded into Alam, the
+            # integrals for all (ebvs, rvs) are a matrix product and the (models x wls x ebvs x rvs) array, which
+            # takes tens of GB for finely sampled passbands, is never allocated:
+            dwls = np.diff(wls)
+            wts = 0.5 * (np.append(dwls, 0) + np.append(0, dwls))
+            Alam_wts = Alam.reshape(len(wls), -1) * wts[:, None]
 
         if can_compute_intensity:
             ints = atm.intensity(wls)  # must be in in W/m^3
@@ -1058,8 +1064,8 @@ class Passband:
                 self._bb_splines['energy'] = interpolate.splrep(log_teffs, atm_energy_grid[:, 0], s=0)
 
             if include_extinction:
-                egrid = np_trapz(pbints_energy[:, :, None, None] * Alam[None, :, :, :], x=wls, axis=1) / np_trapz(pbints_energy[:, :, None, None], x=wls, axis=1)
-                pgrid = np_trapz(pbints_photon[:, :, None, None] * Alam[None, :, :, :], x=wls, axis=1) / np_trapz(pbints_photon[:, :, None, None], x=wls, axis=1)
+                egrid = pbints_energy @ Alam_wts / (pbints_energy @ wts)[:, None]
+                pgrid = pbints_photon @ Alam_wts / (pbints_photon @ wts)[:, None]
 
                 ext_energy_grid = egrid.reshape(len(atm.teffs), len(ebvs), len(rvs), 1)
                 ext_photon_grid = pgrid.reshape(len(atm.teffs), len(ebvs), len(rvs), 1)
@@ -1100,11 +1106,8 @@ class Passband:
 
             if include_extinction:
                 # we only use normal emergent intensities for extinction:
-                epbints = pbints_energy[-1].reshape(-1, 1)
-                egrid = np_trapz(epbints[:, :, None, None] * Alam[:, None, :, :], wls, axis=0) / np_trapz(epbints[:, :, None, None], wls, axis=0)
-
-                ppbints = pbints_photon[-1].reshape(-1, 1)
-                pgrid = np_trapz(ppbints[:, :, None, None] * Alam[:, None, :, :], wls, axis=0) / np_trapz(ppbints[:, :, None, None], wls, axis=0)
+                egrid = pbints_energy[-1] @ Alam_wts / (pbints_energy[-1] @ wts)
+                pgrid = pbints_photon[-1] @ Alam_wts / (pbints_photon[-1] @ wts)
 
                 ext_energy_grid[tuple(atm.indices[i])] = egrid.reshape(len(ebvs), len(rvs), 1)
                 ext_photon_grid[tuple(atm.indices[i])] = pgrid.reshape(len(ebvs), len(rvs), 1)
