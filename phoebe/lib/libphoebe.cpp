@@ -11355,7 +11355,14 @@ static PyObject *CCM89_extinction([[maybe_unused]] PyObject *self, PyObject *arg
 
     x = 1e-6/(*(l++));
 
-    if (0.3 <= x && x <= 1.1) {
+    if (!(0.3 <= x && x <= 10)) {
+      Py_DECREF(o_r);
+      raise_exception(std::string(fname) + "::Wavelength of " + std::to_string(1/x) +
+        " micron is outside the range of the extinction law (0.1-3.33 micron)");
+      return NULL;
+    }
+
+    if (x <= 1.1) {
       y = std::pow(x, 1.61);
       *(r++) = 0.574*y;
       *(r++) = -0.527*y;
@@ -11373,17 +11380,12 @@ static PyObject *CCM89_extinction([[maybe_unused]] PyObject *self, PyObject *arg
       y2 = y*y;
       *(r++) = 1.752 - 0.316*x - 0.104/(utils::sqr(x - 4.67) + 0.341) - (0.04473 + 0.009779*y)*y2;
       *(r++) =- 3.090 + 1.825*x + 1.206/(utils::sqr(x - 4.62) + 0.263) + (0.2130 + 0.1207*y)*y2;
-    } else if (x <= 10) {
+    } else {
       y = x - 8;
       //ax = -1.073 - 0.628*y + 0.137*y**2 - 0.070*y**3;
       *(r++) = -1.073 + y*(-0.628 + (0.137 - 0.07*y)*y);
       //bx = 13.670 + 4.257*y + 0.420*y**2 + 0.374*y**3
       *(r++) = 13.67 + y*(4.257 + (0.42 + 0.374*y)*y);
-    } else {
-      std::cerr
-        << fname
-        << "Passband wavelength outside the range defined for CCM89 extinction (0.1-3.3 micron)\n";
-      return NULL;
     }
   } while (--n);
 
@@ -11464,7 +11466,14 @@ static PyObject *gordon_extinction([[maybe_unused]] PyObject *self, PyObject *ar
 
     x = 1e-6/(*(l++));
 
-    if (0.3 <= x && x <= 1.1) {
+    if (!(0.3 <= x && x <= 11)) {
+      Py_DECREF(o_r);
+      raise_exception(std::string(fname) + "::Wavelength of " + std::to_string(1/x) +
+        " micron is outside the range of the extinction law (0.091-3.33 micron)");
+      return NULL;
+    }
+
+    if (x <= 1.1) {
       y = std::pow(x, 1.61);
       *(r++) = 0.574*y;
       *(r++) = -0.527*y;
@@ -11477,15 +11486,10 @@ static PyObject *gordon_extinction([[maybe_unused]] PyObject *self, PyObject *ar
     } else if (x <= 5.9) {
       *(r++) = 1.894 - 0.373*x - 0.0101/((x - 4.57)*(x - 4.57) + 0.0384);
       *(r++) = -3.490 + 2.057*x + 0.706/((x - 4.59)*(x - 4.59) + 0.0169);
-    } else if (x <= 11.0) {
+    } else {
       x59square=(x - 5.9)*(x - 5.9);
       *(r++) = 1.894 - 0.373*x - 0.0101/((x - 4.57)*(x - 4.57) + 0.0384) - 0.110*x59square - 0.0100*x59square*(x - 5.9);
       *(r++) = -3.490 + 2.057*x + 0.706/((x - 4.59)*(x - 4.59) + 0.0160) + 0.531*x59square + 0.0544*x59square*(x - 5.9);
-    } else {
-      std::cerr
-        << fname
-        << "Passband wavelength outside the range defined for CCM89 and Gordon et al. (2009) extinction (0.1-3.3 micron)\n";
-      return NULL;
     }
   } while (--n);
 
