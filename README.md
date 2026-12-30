@@ -85,6 +85,7 @@ CHANGELOG
 * Fixes a fits keyword failure on legacy passband load. [#1183]
 * Fix bug where linear extrapolation for off-grid atmospheric parameters in certain circumstances produced intensity spikes. [#1188]
 * Interstellar extinction was interpolated in linear space instead of log10 space of extinction coefficients, which caused large interpolation errors (up to ~17% under-extincted fluxes); interpolation is now done in log10 space, with maximal deviation of <1 mmag.
+* Fixes interactive constraints and checks staying disabled after a failed `run_solver` or interrupted `run_compute`.
 
 ### 2.5.4
 

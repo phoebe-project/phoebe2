@@ -12407,7 +12407,8 @@ class Bundle(ParameterSet):
                 # has to happen after dataset-scaling (for pblum_mode=='dataset-scaled')
                 handle_gaussian_processes(self, model, model_ps, enabled_features, computeparams, metawargs)
 
-        except Exception as err:
+        except BaseException:
+            # also for KeyboardInterrupt
             restore_conf()
             raise
 
@@ -13785,7 +13786,14 @@ class Bundle(ParameterSet):
 
 
         solver_class = getattr(_solverbackends, '{}Backend'.format(solver_ps.kind.title()))
-        params = solver_class().run(self, solver_ps.solver, compute, solution=solution, **{k:v for k,v in kwargs.items() if k not in ['compute']})
+        try:
+            params = solver_class().run(self, solver_ps.solver, compute, solution=solution, **{k:v for k,v in kwargs.items() if k not in ['compute']})
+        except BaseException:
+            # also for KeyboardInterrupt
+            self._within_solver = False
+            restore_conf()
+            raise
+
         metawargs = {'context': 'solution',
                      'solver': solver_ps.solver,
                      'compute': compute,
