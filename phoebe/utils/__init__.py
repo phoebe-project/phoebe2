@@ -202,7 +202,7 @@ def phase_mask_inds(phases, mask_phases):
     elif len(masks) == 1:
         inds = masks[0]
     else:
-        inds = np.logical_or(*masks)
+        inds = np.logical_or.reduce(masks)
 
     return inds
 
