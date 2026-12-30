@@ -25,6 +25,7 @@ from scipy.optimize import least_squares
 from packaging.version import parse
 from datetime import datetime
 import libphoebe
+import ast
 import os
 import sys
 import shutil
@@ -761,7 +762,16 @@ class Passband:
             self.ptf_area = header['ptfearea']
             self.ptf_photon_area = header['ptfparea']
 
-            self.content = eval(header['content'], {'__builtins__': None}, {})
+            raw_content = header['content']
+            if not isinstance(raw_content, str):
+                raise ValueError(f"invalid CONTENT header in passband file {archive}: expected string")
+            try:
+                content = ast.literal_eval(raw_content)
+            except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError) as err:
+                raise ValueError(f"invalid CONTENT header in passband file {archive}") from err
+            if not isinstance(content, list) or not all(isinstance(item, str) for item in content):
+                raise ValueError(f"invalid CONTENT header in passband file {archive}: expected list of strings")
+            self.content = content
 
             self.history = list(header.get('history', ''))
             self.comments = list(header.get('comment', ''))
@@ -1942,8 +1952,8 @@ def _init_passband(fullpath, check_for_update=True):
 
     try:
         pb = Passband.load(fullpath, load_content=False)
-    except:
-        raise RuntimeError(f'failed to load passband at {fullpath}')
+    except Exception as err:
+        raise RuntimeError(f'failed to load passband at {fullpath}') from err
     passband = pb.pbset+':'+pb.pbname
     atms = list(set([c.split(':')[0] for c in pb.content]))
     atms_ld = [atm for atm in atms if '{}:ld'.format(atm) in pb.content and '{}:ldint'.format(atm) in pb.content]
@@ -2040,8 +2050,15 @@ def install_passband(fname, local=True):
         directory.
     """
     pbdir = _pbdir_local if local else _pbdir_global
+    header = fits.getheader(fname)
+    pb_version = str(header.get('phoebevn', '0'))
+    if parse(pb_version) >= parse('2.5'):
+        try:
+            Passband.load(fname, load_content=False)
+        except Exception as err:
+            raise RuntimeError(f'failed to load passband at {fname}') from err
     shutil.copy(fname, pbdir)
-    _init_passband(os.path.join(pbdir, fname))
+    _init_passband(os.path.join(pbdir, os.path.basename(fname)))
 
 def uninstall_passband(passband, local=True):
     """
