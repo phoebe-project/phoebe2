@@ -9,7 +9,7 @@ import logging
 logger = logging.getLogger("CONSTRAINT")
 logger.addHandler(logging.NullHandler())
 
-list_of_constraints_requiring_si = []
+list_of_constraints_requiring_si = ['custom']
 
 _skip_filter_checks = {'check_default': False, 'check_visible': False}
 
@@ -280,7 +280,7 @@ def custom(b, *args, **kwargs):
     if isinstance(rhs, FloatParameter):
         rhs = 1*rhs
     elif isinstance(rhs, str):
-        rhs = ConstraintParameter(rhs)
+        rhs = ConstraintParameter(b, rhs)
     elif not isinstance(rhs, ConstraintParameter):
         raise TypeError("rhs (args[1]) must be a ConstraintParameter")
 

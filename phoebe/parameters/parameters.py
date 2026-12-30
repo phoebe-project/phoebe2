@@ -7639,7 +7639,7 @@ class Parameter(object):
         try:
             if isinstance(other, ConstraintParameter):
                 # print "*** __math__", self.quantity, mathfunc, other.result, other.expr
-                return ConstraintParameter(self._bundle, "{%s} %s (%s)" % (self.uniquetwig, symbol, other.expr), default_unit=(getattr(self.quantity, mathfunc)(other.result).unit))
+                return ConstraintParameter(self._bundle, "{%s} %s (%s)" % (self.uniquetwig, symbol, other.expr), default_unit=(getattr(self.quantity, mathfunc)(other.result).unit), in_solar_units=other.in_solar_units)
             elif isinstance(other, Parameter):
 
                 # we need to do some tricks here since the math could fail if doing
@@ -7659,7 +7659,7 @@ class Parameter(object):
                 return ConstraintParameter(self._bundle, "{%s} %s {%s}" % (self.uniquetwig, symbol, other.uniquetwig), default_unit=default_unit)
             elif isinstance(other, u.Quantity):
                 return ConstraintParameter(self._bundle, "{%s} %s %0.17e" % (self.uniquetwig, symbol, _value_for_constraint(other)), default_unit=(getattr(self.quantity, mathfunc)(other).unit))
-            elif isinstance(other, float) or isinstance(other, int):
+            elif isinstance(other, (float, int, np.floating, np.integer)) and not isinstance(other, bool):
                 if symbol in ['+', '-'] and hasattr(self, 'default_unit'):
                     # assume same units as self (NOTE: NOT NECESSARILY SI) if addition or subtraction
                     other = float(other)*self.default_unit
@@ -7679,12 +7679,12 @@ class Parameter(object):
         """
         try:
             if isinstance(other, ConstraintParameter):
-                return ConstraintParameter(self._bundle, "(%s) %s {%s}" % (other.expr, symbol, self.uniquetwig), default_unit=(getattr(self.quantity, mathfunc)(other.result).unit))
+                return ConstraintParameter(self._bundle, "(%s) %s {%s}" % (other.expr, symbol, self.uniquetwig), default_unit=(getattr(self.quantity, mathfunc)(other.result).unit), in_solar_units=other.in_solar_units)
             elif isinstance(other, Parameter):
                 return ConstraintParameter(self._bundle, "{%s} %s {%s}" % (other.uniquetwig, symbol, self.uniquetwig), default_unit=(getattr(self.quantity, mathfunc)(other.quantity).unit))
             elif isinstance(other, u.Quantity):
                 return ConstraintParameter(self._bundle, "%0.17e %s {%s}" % (_value_for_constraint(other), symbol, self.uniquetwig), default_unit=(getattr(self.quantity, mathfunc)(other).unit))
-            elif isinstance(other, float) or isinstance(other, int):
+            elif isinstance(other, (float, int, np.floating, np.integer)) and not isinstance(other, bool):
                 if symbol in ['+', '-'] and hasattr(self, 'default_unit'):
                     # assume same units as self if addition or subtraction
                     other = float(other)*self.default_unit
@@ -9121,6 +9121,9 @@ class DistributionParameter(Parameter):
         return self.get_value().plot(**kwargs)
 
 class FloatParameter(Parameter):
+    # Delegate numpy/astropy ufunc binary ops (e.g. `12000*u.K - param`) to reflected dunders.
+    __array_ufunc__ = None
+
     def __init__(self, *args, **kwargs):
         """
         see <phoebe.parameters.Parameter.__init__>
@@ -11352,6 +11355,9 @@ class ConstraintParameter(Parameter):
     qualifier: constrained parameter
     value: expression
     """
+    # Delegate numpy/astropy ufunc binary ops (e.g. `12000*u.K - constraint_expr`) to reflected dunders.
+    __array_ufunc__ = None
+
     def __init__(self, bundle, value, **kwargs):
         """
         see <phoebe.parameters.Parameter.__init__>
@@ -11809,22 +11815,24 @@ class ConstraintParameter(Parameter):
         #~ print "*** ConstraintParameter.__math__ other.type", type(other)
         if isinstance(other, ConstraintParameter):
             #~ print "*** ConstraintParameter.__math__", symbol, self.result, other.result
-            return ConstraintParameter(self._bundle, "(%s) %s (%s)" % (self.expr, symbol, other.expr), default_unit=(getattr(self.result, mathfunc)(other.result).unit))
+            if self.in_solar_units != other.in_solar_units:
+                raise ValueError("cannot combine ConstraintParameters with different unit systems (in_solar_units)")
+            return ConstraintParameter(self._bundle, "(%s) %s (%s)" % (self.expr, symbol, other.expr), default_unit=(getattr(self.result, mathfunc)(other.result).unit), in_solar_units=self.in_solar_units)
         elif isinstance(other, Parameter):
-            return ConstraintParameter(self._bundle, "(%s) %s {%s}" % (self.expr, symbol, other.uniquetwig), default_unit=(getattr(self.result, mathfunc)(other.quantity).unit))
+            return ConstraintParameter(self._bundle, "(%s) %s {%s}" % (self.expr, symbol, other.uniquetwig), default_unit=(getattr(self.result, mathfunc)(other.quantity).unit), in_solar_units=self.in_solar_units)
         elif isinstance(other, u.Quantity):
             #print "***", other, type(other), isinstance(other, ConstraintParameter)
-            return ConstraintParameter(self._bundle, "(%s) %s %0.17e" % (self.expr, symbol, _value_for_constraint(other, self)), default_unit=(getattr(self.result, mathfunc)(other).unit))
-        elif isinstance(other, float) or isinstance(other, int):
+            return ConstraintParameter(self._bundle, "(%s) %s %0.17e" % (self.expr, symbol, _value_for_constraint(other, self)), default_unit=(getattr(self.result, mathfunc)(other).unit), in_solar_units=self.in_solar_units)
+        elif isinstance(other, (float, int, np.floating, np.integer)) and not isinstance(other, bool):
             if symbol in ['+', '-']:
                 # assume same units as self (NOTE: NOT NECESSARILY SI) if addition or subtraction
                 other = float(other)*self.default_unit
             else:
                 # assume dimensionless
                 other = float(other)*u.dimensionless_unscaled
-            return ConstraintParameter(self._bundle, "(%s) %s %0.17e" % (self.expr, symbol, _value_for_constraint(other, self)), default_unit=(getattr(self.result, mathfunc)(other).unit))
+            return ConstraintParameter(self._bundle, "(%s) %s %0.17e" % (self.expr, symbol, _value_for_constraint(other, self)), default_unit=(getattr(self.result, mathfunc)(other).unit), in_solar_units=self.in_solar_units)
         elif isinstance(other, str):
-            return ConstraintParameter(self._bundle, "(%s) %s %s" % (self.expr, symbol, other), default_unit=(getattr(self.result, mathfunc)(eval(other)).unit))
+            return ConstraintParameter(self._bundle, "(%s) %s %s" % (self.expr, symbol, other), default_unit=(getattr(self.result, mathfunc)(eval(other)).unit), in_solar_units=self.in_solar_units)
         elif _is_unit(other) and mathfunc=='__mul__':
             # here we'll fake the unit to become a quantity so that we still return a ConstraintParameter
             return self*(1*other)
@@ -11835,22 +11843,24 @@ class ConstraintParameter(Parameter):
         #~ print "*** ConstraintParameter.__rmath__ other.type", type(other)
         if isinstance(other, ConstraintParameter):
             #~ print "*** ConstraintParameter.__math__", symbol, self.result, other.result
-            return ConstraintParameter(self._bundle, "(%s) %s (%s)" % (other.expr, symbol, self.expr), default_unit=(getattr(self.result, mathfunc)(other.result).unit))
+            if self.in_solar_units != other.in_solar_units:
+                raise ValueError("cannot combine ConstraintParameters with different unit systems (in_solar_units)")
+            return ConstraintParameter(self._bundle, "(%s) %s (%s)" % (other.expr, symbol, self.expr), default_unit=(getattr(self.result, mathfunc)(other.result).unit), in_solar_units=self.in_solar_units)
         elif isinstance(other, Parameter):
-            return ConstraintParameter(self._bundle, "{%s} %s (%s)" % (other.uniquetwig, symbol, self.expr), default_unit=(getattr(self.result, mathfunc)(other.quantity).unit))
+            return ConstraintParameter(self._bundle, "{%s} %s (%s)" % (other.uniquetwig, symbol, self.expr), default_unit=(getattr(self.result, mathfunc)(other.quantity).unit), in_solar_units=self.in_solar_units)
         elif isinstance(other, u.Quantity):
             #~ print "*** rmath", other, type(other)
-            return ConstraintParameter(self._bundle, "%0.17e %s (%s)" % (_value_for_constraint(other, self), symbol, self.expr), default_unit=(getattr(self.result, mathfunc)(other).unit))
-        elif isinstance(other, float) or isinstance(other, int):
+            return ConstraintParameter(self._bundle, "%0.17e %s (%s)" % (_value_for_constraint(other, self), symbol, self.expr), default_unit=(getattr(self.result, mathfunc)(other).unit), in_solar_units=self.in_solar_units)
+        elif isinstance(other, (float, int, np.floating, np.integer)) and not isinstance(other, bool):
             if symbol in ['+', '-']:
                 # assume same units as self if addition or subtraction
                 other = float(other)*self.default_unit
             else:
                 # assume dimensionless
                 other = float(other)*u.dimensionless_unscaled
-            return ConstraintParameter(self._bundle, "%0.17e %s (%s)" % (_value_for_constraint(other, self), symbol, self.expr), default_unit=(getattr(self.result, mathfunc)(other).unit))
+            return ConstraintParameter(self._bundle, "%0.17e %s (%s)" % (_value_for_constraint(other, self), symbol, self.expr), default_unit=(getattr(self.result, mathfunc)(other).unit), in_solar_units=self.in_solar_units)
         elif isinstance(other, str):
-            return ConstraintParameter(self._bundle, "%s %s (%s)" % (other, symbol, self.expr), default_unit=(getattr(self.result, mathfunc)(eval(other)).unit))
+            return ConstraintParameter(self._bundle, "%s %s (%s)" % (other, symbol, self.expr), default_unit=(getattr(self.result, mathfunc)(eval(other)).unit), in_solar_units=self.in_solar_units)
         elif _is_unit(other) and mathfunc=='__mul__':
             # here we'll fake the unit to become a quantity so that we still return a ConstraintParameter
             return self*(1*other)
@@ -11867,7 +11877,7 @@ class ConstraintParameter(Parameter):
         return self.__math__(other, '-', '__sub__')
 
     def __rsub__(self, other):
-        return self.__math__(other, '-', '__rsub__')
+        return self.__rmath__(other, '-', '__rsub__')
 
     def __mul__(self, other):
         return self.__math__(other, '*', '__mul__')
