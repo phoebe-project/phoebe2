@@ -10437,7 +10437,7 @@ class Bundle(ParameterSet):
         if not isinstance(compute, str):
             raise TypeError("compute must be a single value (string)")
 
-        datasets = kwargs.pop('dataset') if 'dataset' in kwargs else self._datasets_where(compute=compute, mesh_needed=True)
+        datasets = kwargs.pop('dataset') if 'dataset' in kwargs else self._datasets_where(compute=compute, mesh_needed=True, rv_method=kwargs.get('rv_method', None))
         if isinstance(datasets, str):
             datasets = [datasets]
 
@@ -10589,7 +10589,7 @@ class Bundle(ParameterSet):
 
         return system
 
-    def _datasets_where(self, compute, mesh_needed=False, l3_needed=False):
+    def _datasets_where(self, compute, mesh_needed=False, l3_needed=False, rv_method=None):
         datasets = self.filter(compute=compute, context='compute', qualifier='enabled', value=True, **_skip_filter_checks).datasets
         ds_kinds = [self.filter(dataset=ds, context='dataset', **_skip_filter_checks).kind for ds in datasets]
         backend = self.filter(compute=compute, context='compute', **_skip_filter_checks).kind
@@ -10604,7 +10604,7 @@ class Bundle(ParameterSet):
                 if kind == 'lc'
                 or kind == 'lp'
                 or (kind == 'rv' and backend != 'phoebe')
-                or (kind == 'rv' and len(self.filter(qualifier='rv_method', dataset=ds, compute=compute, value='flux-weighted', **_skip_filter_checks)) > 0)
+                or (kind == 'rv' and 'flux-weighted' in [p.get_value(rv_method=rv_method) for p in self.filter(qualifier='rv_method', dataset=ds, compute=compute, **_skip_filter_checks).to_list()])
             ]
 
         # subset can have repeated entries; return unique occurrences:     
@@ -10876,7 +10876,7 @@ class Bundle(ParameterSet):
         ret_structured_dicts = kwargs.get('ret_structured_dicts', False)
 
         # either take user-passed datasets or datasets that require a mesh:
-        datasets = kwargs.pop('dataset') if 'dataset' in kwargs else self._datasets_where(compute=compute, mesh_needed=True)
+        datasets = kwargs.pop('dataset') if 'dataset' in kwargs else self._datasets_where(compute=compute, mesh_needed=True, rv_method=kwargs.get('rv_method', None))
 
         if len(datasets) == 0:
             if ret_structured_dicts:
@@ -12181,7 +12181,7 @@ class Bundle(ParameterSet):
                 # TODO: have this return a dictionary like pblums/l3s that we can pass on to the backend?
 
                 # we need to check both for enabled but also passed via dataset kwarg
-                if len(self._datasets_where(compute=compute, mesh_needed=True)) > 0:
+                if len(self._datasets_where(compute=compute, mesh_needed=True, rv_method=kwargs.get('rv_method', None))) > 0:
                     logger.info("run_compute: computing necessary ld_coeffs, pblums, l3s")
                     self.compute_ld_coeffs(compute=compute, skip_checks=True, set_value=True, **{k:v for k,v in kwargs.items() if k in computeparams.qualifiers})
                     # NOTE that if pblum_method != 'phoebe', then system will be None
