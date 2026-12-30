@@ -205,7 +205,8 @@ def dynamics(times, periods, eccs, smas, t0_perpasses, per0s, long_ans, incls,
             if mass_conservation:
                 # Pieter used to have a if not np.isscale(period) to use period[0] instead of p0,
                 # effectively starting mass conservation at the first dataset time instead of t0
-                sma = sma/p0**2*period**2
+                # (Kepler's third law: a^3 ~ P^2)
+                sma = sma*(period/p0)**(2./3)
 
         #-- if dperdt is non-zero, the argument of periastron is actually an
         #   array
@@ -218,7 +219,13 @@ def dynamics(times, periods, eccs, smas, t0_perpasses, per0s, long_ans, incls,
 
         #-- compute orbit
         n = 2*pi/period
-        ma = n*(times-t0_perpass)
+        if dpdt!=0:
+            # the period changes with time, so the mean anomaly is the integral
+            # of 2*pi/period from t0_perpass to times
+            period_t0_perpass = dpdt*(t0_perpass-t0) + p0
+            ma = 2*pi/dpdt*np.log1p(dpdt*(times-t0_perpass)/period_t0_perpass)
+        else:
+            ma = n*(times-t0_perpass)
         E,theta = _true_anomaly(ma,ecc)
         r = sma*(1-ecc*cos(E))
         PR = r*sin(theta)
