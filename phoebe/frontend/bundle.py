@@ -7591,6 +7591,11 @@ class Bundle(ParameterSet):
         # NOTE that any component parameters required have already been
         # created by this point
 
+        if func.__name__ == 'custom' and isinstance(rhs, ConstraintParameter):
+            in_solar_units = rhs.in_solar_units
+        else:
+            in_solar_units = func.__name__ not in constraint.list_of_constraints_requiring_si
+
         constraint_param = ConstraintParameter(self,
                                                qualifier=lhs.qualifier,
                                                component=lhs.component,
@@ -7601,7 +7606,7 @@ class Bundle(ParameterSet):
                                                constraint_func=func.__name__,
                                                constraint_kwargs=constraint_kwargs,
                                                addl_vars=addl_vars,
-                                               in_solar_units=func.__name__ not in constraint.list_of_constraints_requiring_si,
+                                               in_solar_units=in_solar_units,
                                                value=rhs,
                                                default_unit=lhs.default_unit,
                                                description='expression that determines the constraint')
