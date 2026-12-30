@@ -494,7 +494,7 @@ def ellc(**kwargs):
     * vgamma
 
     Feature (spots only):
-    * colat (passed as latitude=-colat)
+    * colat (passed as latitude=90 deg-colat)
     * long
     * radius
     * relteff (passed as brightness_factor = relteff^4)

@@ -2189,17 +2189,9 @@ class JktebopBackend(BaseBackendByDataset):
         return packetlist
 
 
-_ellc_ld_func = {'linear': 'lin', 'quadratic': 'quad', 'logarithmic': 'log', 'square_root': 'sqrt', 'power': 'power-2'}
-
- # The "power-2" limb darkening law is taken from  Morello et al.,
- # 2017AJ....154..111M:
- #  I_lambda(mu)/I_lambda(1) = 1 - ldc_1[0] * (1 - mu**ldc_1[1])
- # For the option "mugrid", ldc_1 must be an array of specific intensity
- # values as a function of mu=cos(theta), where theta is the angle between the
- # line of sight and the normal to a given point of the stellar surface. The
- # value of mu corresponding to element i of ldc_1 is i/(len(ldc_1)-1),  where
- # i=0,1, ... len(ldc_1)-1.
- # Default is None
+_ellc_ld_func = {'linear': 'lin', 'quadratic': 'quad', 'logarithmic': 'log', 'square_root': 'sqrt', 'power': 'claret'}
+# NOTE: ld_func='power' is the 4-coefficient law from Claret (2000), not the
+# 2-coefficient 'power-2' law of ellc.
 
 class EllcBackend(BaseBackendByDataset):
     """
@@ -2315,7 +2307,7 @@ class EllcBackend(BaseBackendByDataset):
                 spot_ps = b.get_feature(feature=spot, **_skip_filter_checks)
                 spot_comp = spot_ps.component
                 spot_args = [-1*spot_ps.get_value(qualifier='long', unit=u.deg, **_skip_filter_checks),
-                             spot_ps.get_value(qualifier='colat', unit=u.deg, **_skip_filter_checks),
+                             90 - spot_ps.get_value(qualifier='colat', unit=u.deg, **_skip_filter_checks),
                              spot_ps.get_value(qualifier='radius', unit=u.deg, **_skip_filter_checks),
                              spot_ps.get_value(qualifier='relteff', **_skip_filter_checks)**4]
                 if spot_comp == starrefs[0]:
@@ -2356,13 +2348,15 @@ class EllcBackend(BaseBackendByDataset):
         # lambda_1/2 : {None, float},  optional
          # Sky-projected angle between orbital and rotation axes, star 1/2 [degrees]
          # N.B. lambda_1/2 is only used if shape_1='sphere'
-        lambda_1 = b.get_value(qualifier='yaw', component=starrefs[0], context='component', unit=u.deg)
-        lambda_2 = b.get_value(qualifier='yaw', component=starrefs[1], context='component', unit=u.deg)
+        # NOTE: yaw (long_an@star - long_an@orbit) is measured in the opposite direction
+        lambda_1 = -1*b.get_value(qualifier='yaw', component=starrefs[0], context='component', unit=u.deg)
+        lambda_2 = -1*b.get_value(qualifier='yaw', component=starrefs[1], context='component', unit=u.deg)
 
         return dict(compute=compute,
                     starrefs=starrefs,
                     oritref=orbitref,
                     shape_1=shape_1, shape_2=shape_2,
+                    hf_1=hf_1, hf_2=hf_2,
                     grid_1=grid_1, grid_2=grid_2,
                     exact_grav=exact_grav,
                     radius_1=radius_1, radius_2=radius_2,
@@ -2492,7 +2486,8 @@ class EllcBackend(BaseBackendByDataset):
             # third light handled by run_compute
             light_3 = 0.0
 
-            t_exp = ds_ps.get_value(qualifier='exptime', **_skip_filter_checks)
+            # ellc requires the same units for t_exp and t_obs
+            t_exp = ds_ps.get_value(qualifier='exptime', unit=u.d, **_skip_filter_checks)
 
             # move outside above 'lc' if-statement once exptime is supported for RVs in phoebe
             if b.get_value(qualifier='fti_method', compute=compute, dataset=info['dataset'], context='compute', **_skip_filter_checks) == 'ellc':
