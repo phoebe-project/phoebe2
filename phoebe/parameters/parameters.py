@@ -10201,7 +10201,7 @@ class FloatArrayParameter(FloatParameter):
 
             sort = phases.argsort()
 
-            value = np.interp(qualifier_interp_value, phases[sort], self_value[sort])
+            value = np.interp(qualifier_interp_value, phases[sort], self_value[sort], period=1.0)
 
         else:
 
@@ -10216,13 +10216,14 @@ class FloatArrayParameter(FloatParameter):
             value = np.interp(qualifier_interp_value, qualifier_value[sort], self_value[sort])
 
         if unit is not None:
+            value = (value*self.default_unit).to(unit)
             if return_quantity:
-                return value*qualifier_parameter.default_unit.to(unit)
+                return value
             else:
-                return (value*qualifier_parameter.default_unit).to(unit).value
+                return value.value
         else:
             if return_quantity:
-                return value*qualifier_parameter.default_unit
+                return value*self.default_unit
             else:
                 return value
 
