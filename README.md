@@ -85,6 +85,7 @@ CHANGELOG
 * Fixes a fits keyword failure on legacy passband load. [#1183]
 * Fix bug where linear extrapolation for off-grid atmospheric parameters in certain circumstances produced intensity spikes. [#1188]
 * Interstellar extinction was interpolated in linear space instead of log10 space of extinction coefficients, which caused large interpolation errors (up to ~17% under-extincted fluxes); interpolation is now done in log10 space, with maximal deviation of <1 mmag.
+* Fixes likelihood and fitting input bugs: per-dataset phase masks leaking across datasets in `calculate_chi2`/`calculate_lnlikelihood`, `mask_phases` with three or more ranges, periodic phase interpolation and returned units in `interp_value`/`interp_quantity`, `rv_offset` shifting all RV datasets, non-default distribution units in samplers, and interactive constraints/checks staying disabled after failed `run_solver` or interrupted `run_compute`.
 
 ### 2.5.4
 
