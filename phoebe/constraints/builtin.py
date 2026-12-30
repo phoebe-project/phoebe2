@@ -224,6 +224,9 @@ def _delta_t_supconj_perpass(t, period, ecc, per0, dpdt, dperdt, t0):
     """
     time shift between superior conjuction and periastron passage
     """
+    # period is sidereal, but the time since periastron passage scales with the
+    # anomalistic period (see constraint.period_anom and dynamics.keplerian)
+    period = period / (1 - period*dperdt/(2*np.pi))
     period = period + (t-t0)*dpdt
     per0 = (per0 + (t-t0)*dperdt) % (2*np.pi)
     ups_sc = np.pi/2-per0
