@@ -8664,7 +8664,7 @@ class Bundle(ParameterSet):
         ------------
         * distl.DistributionCollection, list of `keys`
         """
-        def _to_dist(dist, to_univariates=False, to_uniform=False):
+        def _to_dist(dist, to_univariates=False, to_uniform=False, unit=None):
             if isinstance(dist, _distl.BaseAroundGenerator):
                 # freeze to the current value
                 dist = dist()
@@ -8674,6 +8674,9 @@ class Bundle(ParameterSet):
                         logger.warning("covariances for {} will be dropped and all distributions converted to univariates".format(dist.label))
                         raised['univariate'] = True
                     dist = dist.to_univariate()
+            if unit is not None and dist.unit is not None and dist.unit != unit and not isinstance(dist, _distl.distl.BaseMultivariateSliceDistribution):
+                # sampled values will be applied to the parameter without units
+                dist = dist.to(unit)
             if to_uniform:
                 if hasattr(dist, 'to_uniform'):
                     if not raised['uniform']:
@@ -8858,7 +8861,7 @@ class Bundle(ParameterSet):
                         if k in uid_dist_dict.keys():
                             raise ValueError("keys='{}' does not result in unique entries for each item".format(keys))
 
-                        uid_dist_dict[uid] = _to_dist(dist_param.get_value(), to_univariates, to_uniforms)
+                        uid_dist_dict[uid] = _to_dist(dist_param.get_value(), to_univariates, to_uniforms, unit=ref_param.default_unit)
                         uniqueids.append(uid)
                         ret_keys.append(k)
                     elif combine.lower() == 'first':
@@ -8866,14 +8869,14 @@ class Bundle(ParameterSet):
                         continue
                     elif combine.lower() == 'and':
                         dist_obj = dist_param.get_value()
-                        old_dists = uid_dist_dict[uid].dists if isinstance(uid_dist_dict[uid], _distl._distl.Composite) else [_to_dist(uid_dist_dict[uid], True, to_uniforms)]
-                        new_dist = _to_dist(dist_obj, True, to_uniforms)
+                        old_dists = uid_dist_dict[uid].dists if isinstance(uid_dist_dict[uid], _distl._distl.Composite) else [_to_dist(uid_dist_dict[uid], True, to_uniforms, unit=ref_param.default_unit)]
+                        new_dist = _to_dist(dist_obj, True, to_uniforms, unit=ref_param.default_unit)
                         combined_dist = _distl._distl.Composite('__and__', old_dists + [new_dist])
                         uid_dist_dict[uid] = combined_dist
                     elif combine.lower() == 'or':
                         dist_obj = dist_param.get_value()
-                        old_dists = uid_dist_dict[uid].dists if isinstance(uid_dist_dict[uid], _distl._distl.Composite) else [_to_dist(uid_dist_dict[uid], True, to_uniforms)]
-                        new_dist = _to_dist(dist_obj, True, to_uniforms)
+                        old_dists = uid_dist_dict[uid].dists if isinstance(uid_dist_dict[uid], _distl._distl.Composite) else [_to_dist(uid_dist_dict[uid], True, to_uniforms, unit=ref_param.default_unit)]
+                        new_dist = _to_dist(dist_obj, True, to_uniforms, unit=ref_param.default_unit)
                         combined_dist = _distl._distl.Composite('__or__', old_dists + [new_dist])
                         uid_dist_dict[uid] = combined_dist
                     else:
