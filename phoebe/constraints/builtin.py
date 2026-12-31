@@ -43,8 +43,8 @@ def phases_to_times(phase, period_choice, period, period_anom, dpdt_choice, dpdt
         phase = np.asarray(phase)
 
     if dpdt != 0:
-        # NOTE: this seems to be incorrect and giving ridiculous answers
-        time = t0 + 1./dpdt*(np.exp(dpdt*(phase))-period)
+        # NOTE: must agree with Bundle.to_time
+        time = t0 + period/dpdt*np.expm1(dpdt*phase)
     else:
         time = t0 + (phase)*period
 
@@ -80,7 +80,8 @@ def times_to_phases(time, period_choice, period, period_anom, dpdt_choice, dpdt,
 
 
     if dpdt != 0:
-        phase = np.mod(1./dpdt * np.log(period + dpdt*(time-t0)), 1.0)
+        # NOTE: must agree with Bundle.to_phase
+        phase = np.mod(1./dpdt * np.log1p(dpdt/period*(time-t0)), 1.0)
     else:
         phase = np.mod((time-t0)/period, 1.0)
 
