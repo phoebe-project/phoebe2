@@ -1987,6 +1987,13 @@ class JktebopBackend(BaseBackendByDataset):
         pblums = kwargs.get('pblums').get(info['dataset'])
         sbratio = (pblums.get(starrefs[1])/b.get_value(qualifier='requiv', component=starrefs[1], context='component', unit=u.solRad, **_skip_filter_checks)**2)/(pblums.get(starrefs[0])/b.get_value(qualifier='requiv', component=starrefs[0], context='component', unit=u.solRad, **_skip_filter_checks)**2)
 
+        # pblum/requiv**2 is proportional to the disk-averaged surface brightness, but
+        # jktebop expects the ratio of the central surface brightnesses
+        pb = passbands.get_passband(b.get_value(qualifier='passband', dataset=info['dataset'], context='dataset', **_skip_filter_checks))
+        query = passbands.InterpQuery(cols=['mus'], pts=[[1.0]])
+        ldintA, ldintB = [pb.interpolate_ldints(query, ld_func=ld_func, ld_coeffs=ld_coeffs).get_interpolated_values()[0,0] for ld_func, ld_coeffs in ((ldfuncA, ldcoeffsA), (ldfuncB, ldcoeffsB))]
+        sbratio *= ldintA/ldintB
+
         # let's make sure we'll be able to make the translation later
         if ldfuncA not in _jktebop_ld_func.keys() or ldfuncB not in _jktebop_ld_func.keys():
             # NOTE: this is now handle in b.run_checks, so should never happen
@@ -2146,8 +2153,10 @@ class JktebopBackend(BaseBackendByDataset):
             times, _, _, _, mags, _ = np.loadtxt(tmpfilenamelcout, unpack=True)
 
             logger.warning("converting from mags from jktebop to flux")
-            fluxes = 10**((0.0-mags)/2.5)
-            fluxes /= np.max(fluxes)
+            # the light scale factor passed to jktebop is 1.0 mag.  NOTE: do not
+            # normalize by the maximum of the computed fluxes, as the requested
+            # times may not cover the out-of-eclipse phases
+            fluxes = 10**((1.0-mags)/2.5)
 
             packetlist.append(_make_packet('times',
                                            info['times']*u.d,
