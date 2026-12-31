@@ -11073,7 +11073,8 @@ class Bundle(ParameterSet):
 
                     logger.info("estimating pblum for {}@{} using atm='{}' and stefan-boltzmann approximation".format(dataset, component, atm))
                     # requiv in m, Inorm in W/m**3, ldint unitless, ptfarea in m -> pblum_abs in W
-                    pblum = 4 * np.pi * requivs[component]**2 * abs_normal_intensities * ldint * ptfarea
+                    # (flux through the surface is pi * Inorm * ldint, see universe.Star.compute_luminosity)
+                    pblum = 4 * np.pi**2 * requivs[component]**2 * abs_normal_intensities * ldint * ptfarea
                     pblums_abs[dataset][component] = pblum[0,0]
 
             else:
