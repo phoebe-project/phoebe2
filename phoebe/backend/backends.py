@@ -93,7 +93,7 @@ def _simplify_error_message(msg):
         msg = 'ld_coeffs and ld_func incompatible'
     return msg
 
-def _needs_mesh(b, dataset, kind, component, compute):
+def _needs_mesh(b, dataset, kind, component, compute, rv_method=None):
     """
     """
     # print "*** _needs_mesh", kind
@@ -108,7 +108,7 @@ def _needs_mesh(b, dataset, kind, component, compute):
     # if kind == 'lc' and compute_kind=='phoebe' and b.get_value(qualifier='lc_method', compute=compute, dataset=dataset, context='compute')=='analytical':
     #     return False
 
-    if kind == 'rv' and (compute_kind == 'legacy' or b.get_value(qualifier='rv_method', compute=compute, component=component, dataset=dataset, context='compute', **_skip_filter_checks)=='dynamical'):
+    if kind == 'rv' and (compute_kind == 'legacy' or b.get_value(qualifier='rv_method', compute=compute, component=component, dataset=dataset, context='compute', rv_method=rv_method, **_skip_filter_checks)=='dynamical'):
         return False
 
     return True
@@ -281,7 +281,7 @@ def _extract_from_bundle(b, compute, dataset=None, times=None,
                 info = {'dataset': dataset,
                         'component': component,
                         'kind': dataset_kind,
-                        'needs_mesh': _needs_mesh(b, dataset, dataset_kind, component, compute),
+                        'needs_mesh': _needs_mesh(b, dataset, dataset_kind, component, compute, rv_method=kwargs.get('rv_method', None)),
                         }
 
                 if dataset_kind == 'mesh' and include_mesh:
@@ -597,7 +597,8 @@ class BaseBackendByDataset(BaseBackend):
         # see documentation in _extract_from_bundle for details on the output variables.
         infolist, new_syns = _extract_from_bundle(b, compute=compute,
                                                   dataset=dataset,
-                                                  times=times, by_time=False)
+                                                  times=times, by_time=False,
+                                                  **{k: v for k, v in kwargs.items() if k in ['fti_method', 'fti_oversample']})
 
         packet = {'infolist': infolist}
 
@@ -1020,7 +1021,7 @@ class PhoebeBackend(BaseBackendByTime):
         if len(meshablerefs) > 1 or hier.get_kind_of(meshablerefs[0])=='envelope':
             logger.debug("rank:{}/{} PhoebeBackend._worker_setup: computing dynamics at all times".format(mpi.myrank, mpi.nprocs))
             # TODO: make sure that this takes systemic velocity and corrects positions and velocities (including ltte effects if enabled)
-            ts, xs, ys, zs, vxs, vys, vzs, ethetas, elongans, eincls = dynamics.keplerian.dynamics_from_bundle(b, times, compute, return_euler=True, **kwargs)
+            ts, xs, ys, zs, vxs, vys, vzs, ethetas, elongans, eincls = dynamics.keplerian.dynamics_from_bundle(b, times, compute, return_euler=True, ltte=ltte, **kwargs)
         else:
             # singlestar case
             incl = b.get_value(qualifier='incl', component=meshablerefs[0], unit=u.rad)
@@ -2253,7 +2254,7 @@ class EllcBackend(BaseBackendByDataset):
         grid_1 = computeparams.get_value(qualifier='grid', component=starrefs[0], grid=kwargs.get('grid', None), **_skip_filter_checks)
         grid_2 = computeparams.get_value(qualifier='grid', component=starrefs[1], grid=kwargs.get('grid', None), **_skip_filter_checks)
 
-        exact_grav = computeparams.get_value(qualifier='exact_grav', exact_grav=kwargs.get('grav', None), **_skip_filter_checks)
+        exact_grav = computeparams.get_value(qualifier='exact_grav', exact_grav=kwargs.get('exact_grav', None), **_skip_filter_checks)
 
         comp_ps = b.filter(context='component', **_skip_filter_checks)
 
@@ -2378,6 +2379,9 @@ class EllcBackend(BaseBackendByDataset):
                     heat_1=heat_1, heat_2=heat_2,
                     lambda_1=lambda_1, lambda_2=lambda_2,
                     spots_1=spots_1, spots_2=spots_2,
+                    rv_method=kwargs.get('rv_method', None),
+                    fti_method=kwargs.get('fti_method', None),
+                    fti_oversample=kwargs.get('fti_oversample', None),
                     pblums=kwargs.get('pblums', {}))
 
     def export(self, b, filename, compute, pblums, dataset, times):
@@ -2495,8 +2499,8 @@ class EllcBackend(BaseBackendByDataset):
             t_exp = ds_ps.get_value(qualifier='exptime', **_skip_filter_checks)
 
             # move outside above 'lc' if-statement once exptime is supported for RVs in phoebe
-            if b.get_value(qualifier='fti_method', compute=compute, dataset=info['dataset'], context='compute', **_skip_filter_checks) == 'ellc':
-                n_int = b.get_value(qualifier='fti_oversample', compute=compute, dataset=info['dataset'], context='compute', **_skip_filter_checks)
+            if b.get_value(qualifier='fti_method', compute=compute, dataset=info['dataset'], context='compute', fti_method=kwargs.get('fti_method', None), **_skip_filter_checks) == 'ellc':
+                n_int = b.get_value(qualifier='fti_oversample', compute=compute, dataset=info['dataset'], context='compute', fti_oversample=kwargs.get('fti_oversample', None), **_skip_filter_checks)
             else:
                 n_int = 1
 
@@ -2552,7 +2556,7 @@ class EllcBackend(BaseBackendByDataset):
                                            info))
 
         elif info['kind'] == 'rv':
-            rv_method = b.get_value(qualifier='rv_method', compute=compute, dataset=info['dataset'], component=info['component'], context='compute', **_skip_filter_checks)
+            rv_method = b.get_value(qualifier='rv_method', compute=compute, dataset=info['dataset'], component=info['component'], context='compute', rv_method=kwargs.get('rv_method', None), **_skip_filter_checks)
 
             flux_weighted = rv_method == 'flux-weighted'
             # if flux_weighted:
