@@ -403,7 +403,7 @@ def dynamics(times, periods, eccs, smas, t0_perpasses, per0s, long_ans, incls,
 
 
 
-def _true_anomaly(M,ecc,itermax=8):
+def _true_anomaly(M,ecc,itermax=50):
     r"""
     Calculation of true and eccentric anomaly in Kepler orbits.
 
@@ -436,6 +436,10 @@ def _true_anomaly(M,ecc,itermax=8):
     @return: eccentric anomaly (E), true anomaly (theta)
     @rtype: float,float
     """
+    # wrap to [-pi, pi], so that neither the precision nor the convergence
+    # criterion depend on the number of cycles since periastron passage
+    M = (M + pi) % (2*pi) - pi
+
     # Initial value
     Fn = M + ecc*sin(M) + ecc**2/2.*sin(2*M)
 
@@ -444,11 +448,7 @@ def _true_anomaly(M,ecc,itermax=8):
         F = Fn
         Mn = F-ecc*sin(F)
         Fn = F+(M-Mn)/(1.-ecc*cos(F))
-        keep = F!=0 # take care of zerodivision
-        if hasattr(F,'__iter__'):
-            if np.all(abs((Fn-F)[keep]/F[keep])<0.00001):
-                break
-        elif (abs((Fn-F)/F)<0.00001):
+        if np.all(abs(Fn-F)<1e-10):
             break
 
     # relationship between true anomaly (theta) and eccentric anomaly (Fn)
